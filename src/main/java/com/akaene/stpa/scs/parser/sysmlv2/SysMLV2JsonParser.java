@@ -17,14 +17,13 @@ import com.akaene.stpa.scs.parser.sysmlv2.model.Package;
 import com.akaene.stpa.scs.parser.sysmlv2.model.PartDefinition;
 import com.akaene.stpa.scs.parser.sysmlv2.model.PartUsage;
 import com.akaene.stpa.scs.parser.sysmlv2.model.SysMLV2Element;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,120 +54,115 @@ public class SysMLV2JsonParser implements ControlStructureParser {
     private static final Logger LOG = LoggerFactory.getLogger(SysMLV2JsonParser.class);
     public static String SUPPORTED_FILE_EXTENSION = ".json";
 
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     public SysMLV2JsonParser() {
-        this.objectMapper = new ObjectMapper();
-        this.objectMapper.addHandler(new SysMLV2DeserializationProblemHandler());
+        this.objectMapper = JsonMapper.builder().addHandler(new SysMLV2DeserializationProblemHandler()).build();
     }
 
     @Override
     public Model parse(File input) {
-        try {
-            JsonNode rootNode = objectMapper.readTree(input);
+        JsonNode rootNode = objectMapper.readTree(input);
 
-            if (!rootNode.isArray()) {
-                throw new ControlStructureParserException("Expected JSON array of SysMLv2 elements, but got: " +
-                        rootNode.getNodeType());
-            }
-
-            if (rootNode.isEmpty()) {
-                throw new ControlStructureParserException("JSON array is empty");
-            }
-
-            // Parse the entire array into a List<SysMLv2Element>
-            List<SysMLV2Element> elements = objectMapper
-                    .readerFor(new TypeReference<List<SysMLV2Element>>() {
-                    })
-                    .readValue(rootNode);
-
-            Model model = new Model();
-            Map<String, Component> componentMap = new HashMap<>();
-            Map<String, ComponentType> componentTypeMap = new HashMap<>();
-            Map<String, Stereotype> connectorStereotypesMap = new HashMap<>();
-
-            // load class types such as ControlledProcess, Controller, Sensor, Actuator
-            elements.stream()
-                    .filter(PartDefinition.class::isInstance)
-                    .map(PartDefinition.class::cast)
-                    .forEach(
-                            pd -> {
-                                ComponentType componentType = new ComponentType(pd.getName(), pd.getQualifiedName()); 
-                                componentTypeMap.put(pd.getId(), componentType);
-                                model.addClass(componentType);
-                            }
-                    );
-
-            // load connector stereotypes such as ControlAction, Feedback, ProcessInput
-            elements.stream()
-                    .filter(FlowConnectionDefinition.class::isInstance)
-                    .map(FlowConnectionDefinition.class::cast)
-                    .forEach(
-                            fcd -> {
-                                Stereotype stereotype = new Stereotype(fcd.getName());
-                                connectorStereotypesMap.put(fcd.getId(), stereotype);
-                                model.addStereotype(stereotype);
-                                LOG.debug("Loading connector stereotype {} with id {}", fcd.getName(), fcd.getId());
-                            }
-                    );
-
-            // load components
-            elements.stream()
-                    .filter(PartUsage.class::isInstance)
-                    .map(PartUsage.class::cast)
-                    .forEach(
-                            pu -> {
-
-
-                                ComponentType componentType= ensureAtMostOneComponentType(pu.getPartDefinition(), componentTypeMap);
-                                Component component = new Component(pu.getName(), pu.getQualifiedName(), componentType, pu.getIdentifier());
-
-                                componentMap.put(pu.getId(), component);
-                                model.addComponent(component);
-                            }
-                    );
-
-            // load connectors
-            elements.stream()
-                    .filter(FlowConnectionUsage.class::isInstance)
-                    .map(FlowConnectionUsage.class::cast)
-                    .forEach(
-                            fcu -> {
-                                Component sourceComponent = ensureOneComponent(fcu.getSource(), componentMap);
-                                Component targetComponent = ensureOneComponent(fcu.getTarget(), componentMap);
-
-                                ConnectorEnd source = new ConnectorEnd(sourceComponent, null, null, null);
-                                ConnectorEnd target = new ConnectorEnd(targetComponent, null, null, null);
-                                Connector connector = new Connector(fcu.getName(), fcu.getQualifiedName(), source, target, fcu.getIdentifier());
-
-                                fcu.getConnectionDefinition().stream()
-                                   .map(cd -> connectorStereotypesMap.get(cd.getId()))
-                                   .forEach(connector::addStereotype);
-                                model.addConnector(connector);
-                            }
-                    );
-
-            // load partonomy of components
-            elements.stream()
-                    .filter(PartUsage.class::isInstance)
-                    .map(PartUsage.class::cast)
-                    .forEach(
-                            pu -> {
-                                Component component = componentMap.get(pu.getId());
-                                Optional.ofNullable(componentMap.get(pu.getOwner().getId()))
-                                        .ifPresent(component::setParent);
-                            }
-                    );
-
-            model.setName(
-                    getModelNameFromRootPackage(elements)
-            );
-
-            return model;
-
-        } catch (IOException e) {
-            throw new ControlStructureParserException("Failed to parse SysML V2 JSON file: " + input.getName(), e);
+        if (!rootNode.isArray()) {
+            throw new ControlStructureParserException("Expected JSON array of SysMLv2 elements, but got: " +
+                    rootNode.getNodeType());
         }
+
+        if (rootNode.isEmpty()) {
+            throw new ControlStructureParserException("JSON array is empty");
+        }
+
+        // Parse the entire array into a List<SysMLv2Element>
+        List<SysMLV2Element> elements = objectMapper
+                .readerFor(new TypeReference<List<SysMLV2Element>>() {
+                })
+                .readValue(rootNode);
+
+        Model model = new Model();
+        Map<String, Component> componentMap = new HashMap<>();
+        Map<String, ComponentType> componentTypeMap = new HashMap<>();
+        Map<String, Stereotype> connectorStereotypesMap = new HashMap<>();
+
+        // load class types such as ControlledProcess, Controller, Sensor, Actuator
+        elements.stream()
+                .filter(PartDefinition.class::isInstance)
+                .map(PartDefinition.class::cast)
+                .forEach(
+                        pd -> {
+                            ComponentType componentType = new ComponentType(pd.getName(), pd.getQualifiedName());
+                            componentTypeMap.put(pd.getId(), componentType);
+                            model.addClass(componentType);
+                        }
+                );
+
+        // load connector stereotypes such as ControlAction, Feedback, ProcessInput
+        elements.stream()
+                .filter(FlowConnectionDefinition.class::isInstance)
+                .map(FlowConnectionDefinition.class::cast)
+                .forEach(
+                        fcd -> {
+                            Stereotype stereotype = new Stereotype(fcd.getName());
+                            connectorStereotypesMap.put(fcd.getId(), stereotype);
+                            model.addStereotype(stereotype);
+                            LOG.debug("Loading connector stereotype {} with id {}", fcd.getName(), fcd.getId());
+                        }
+                );
+
+        // load components
+        elements.stream()
+                .filter(PartUsage.class::isInstance)
+                .map(PartUsage.class::cast)
+                .forEach(
+                        pu -> {
+
+
+                            ComponentType componentType= ensureAtMostOneComponentType(pu.getPartDefinition(), componentTypeMap);
+                            Component component = new Component(pu.getName(), pu.getQualifiedName(), componentType, pu.getIdentifier());
+
+                            componentMap.put(pu.getId(), component);
+                            model.addComponent(component);
+                        }
+                );
+
+        // load connectors
+        elements.stream()
+                .filter(FlowConnectionUsage.class::isInstance)
+                .map(FlowConnectionUsage.class::cast)
+                .forEach(
+                        fcu -> {
+                            Component sourceComponent = ensureOneComponent(fcu.getSource(), componentMap);
+                            Component targetComponent = ensureOneComponent(fcu.getTarget(), componentMap);
+
+                            ConnectorEnd source = new ConnectorEnd(sourceComponent, null, null, null);
+                            ConnectorEnd target = new ConnectorEnd(targetComponent, null, null, null);
+                            Connector connector = new Connector(fcu.getName(), fcu.getQualifiedName(), source, target, fcu.getIdentifier());
+
+                            fcu.getConnectionDefinition().stream()
+                               .map(cd -> connectorStereotypesMap.get(cd.getId()))
+                               .forEach(connector::addStereotype);
+                            model.addConnector(connector);
+                        }
+                );
+
+        // load partonomy of components
+        elements.stream()
+                .filter(PartUsage.class::isInstance)
+                .map(PartUsage.class::cast)
+                .forEach(
+                        pu -> {
+                            Component component = componentMap.get(pu.getId());
+                            Optional.ofNullable(componentMap.get(pu.getOwner().getId()))
+                                    .ifPresent(component::setParent);
+                        }
+                );
+
+        model.setName(
+                getModelNameFromRootPackage(elements)
+        );
+
+        return model;
+
     }
 
     private String getModelNameFromRootPackage(List<SysMLV2Element> elements) {

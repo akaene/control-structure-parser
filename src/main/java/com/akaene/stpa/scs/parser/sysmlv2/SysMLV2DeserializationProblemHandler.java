@@ -1,16 +1,14 @@
 package com.akaene.stpa.scs.parser.sysmlv2;
 
 import com.akaene.stpa.scs.parser.sysmlv2.model.SysMLV2Element;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.deser.DeserializationProblemHandler;
-import com.fasterxml.jackson.databind.jsontype.TypeIdResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import java.io.IOException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.deser.DeserializationProblemHandler;
+import tools.jackson.databind.jsontype.TypeIdResolver;
 
 /**
  * Handles deserialization problems in SysML v2 JSON artifacts.
@@ -26,10 +24,10 @@ class SysMLV2DeserializationProblemHandler extends DeserializationProblemHandler
     public boolean handleUnknownProperty(
             DeserializationContext ctxt,
             JsonParser p,
-            JsonDeserializer<?> deserializer,
+            ValueDeserializer<?> deserializer,
             Object beanOrClass,
             String propertyName
-    ) throws IOException {
+    ) {
         if (beanOrClass instanceof SysMLV2Element element) {
             Object value = p.readValueAs(Object.class);
             element.add(propertyName, value);
@@ -53,7 +51,7 @@ class SysMLV2DeserializationProblemHandler extends DeserializationProblemHandler
             String subTypeId,
             TypeIdResolver idResolver,
             String failureMsg
-    ) throws IOException {
+    ) {
         if (baseType != null && baseType.hasRawClass(SysMLV2Element.class)) {
             LOG.debug(
                     "Unrecognized SysML v2 element type '{}'. Falling back to {}.",
@@ -70,7 +68,7 @@ class SysMLV2DeserializationProblemHandler extends DeserializationProblemHandler
             JavaType baseType,
             TypeIdResolver idResolver,
             String failureMsg
-    ) throws IOException {
+    ) {
         if (baseType != null && baseType.hasRawClass(SysMLV2Element.class)) {
             LOG.warn(
                     "Missing SysML v2 element type id. Falling back to {}.",
